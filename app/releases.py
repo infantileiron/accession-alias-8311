@@ -1,8 +1,8 @@
 from app.errors import Conflict, Missing
 from app.inventory import change_number, rows_at_head, snapshot_digest
-from app.jsoncodec import dump, integer, load
+from app.jsoncodec import digest, dump, integer, load
 from app.policies import get
-from app.postings import build
+from app.postings import build, catalog_for
 
 
 def active(db):
@@ -36,6 +36,43 @@ def materialized(db, generation):
         "SELECT * FROM release_documents WHERE generation=? ORDER BY document_id", (generation,))]
 
 
+def snapshot_rows(db, release, document_ids):
+    """Fetch only the requested documents from a published release.
+
+    Search resolves a candidate set through the index and then loads just those rows,
+    so growing the catalog does not force every query to walk the whole snapshot.
+    """
+    ids = sorted(set(document_ids))
+    if not ids:
+        return []
+    placeholders = ",".join("?" for _ in ids)
+    return [(row["document_id"], row["sequence"], load(row["body"])) for row in db.execute(
+        f"SELECT document_id,sequence,body FROM release_documents "
+        f"WHERE generation=? AND document_id IN ({placeholders}) ORDER BY document_id",
+        (release["generation"], *ids))]
+
+
+def ensure_indexes(db):
+    """Backfill indexes for releases that predate the catalog-keyed store.
+
+    Called at startup. A current database resolves every generation, so this is a
+    couple of queries; a migrated database is repaired once here instead of every
+    search falling back to a full scan.
+    """
+    known = {row[0] for row in db.execute("SELECT generation FROM release_index")}
+    for release in db.execute("SELECT generation,parent FROM releases ORDER BY generation"):
+        generation = release["generation"]
+        if generation in known:
+            continue
+        documents = materialized(db, generation)
+        catalog = digest([[key, sequence, body] for key, sequence, body in documents])
+        parent = release["parent"]
+        parent_catalog = catalog_for(db, parent) if parent is not None else None
+        build(db, catalog, parent, parent_catalog, generation, documents)
+        db.execute("INSERT INTO release_index VALUES (?,?)", (generation, catalog))
+        known.add(generation)
+
+
 def checked_snapshot(db, release):
     rows = materialized(db, release["generation"])
     if snapshot_digest(rows) != release["checksum"]:
@@ -60,13 +97,17 @@ def publish(db, revision, expected, actor, reason="publish", target=None):
         (("checksum", signature), ("revision", revision), ("high_water", high_water))
     ):
         return previous
+    # The index depends only on catalog contents, never on the dictionary.
+    catalog = digest([[key, sequence, body] for key, sequence, body in records])
+    previous_catalog = catalog_for(db, previous["generation"]) if previous else None
     generation = db.execute(
         "INSERT INTO releases(revision,parent,high_water,checksum,reason,actor) VALUES (?,?,?,?,?,?)",
         (revision, previous["generation"] if previous else None, high_water, signature, reason, actor)
     ).lastrowid
     db.executemany("INSERT INTO release_documents VALUES (?,?,?,?)",
                    [(generation, key, sequence, dump(body)) for key, sequence, body in records])
-    build(db, generation, previous["generation"] if previous else None, records)
+    build(db, catalog, previous["generation"] if previous else None, previous_catalog, generation, records)
+    db.execute("INSERT INTO release_index VALUES (?,?)", (generation, catalog))
     db.execute("INSERT INTO live VALUES (1,?) ON CONFLICT(singleton) DO UPDATE SET generation=excluded.generation",
                (generation,))
     return get_release(db, generation)

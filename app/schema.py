@@ -1,4 +1,4 @@
-VERSION = 1
+VERSION = 2
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS documents (
@@ -37,11 +37,17 @@ CREATE TABLE IF NOT EXISTS release_documents (
     PRIMARY KEY (generation, document_id)
 );
 CREATE TABLE IF NOT EXISTS postings (
-    generation INTEGER NOT NULL REFERENCES releases(generation),
+    catalog TEXT NOT NULL,
     term TEXT NOT NULL,
     document_id TEXT NOT NULL,
     frequency INTEGER NOT NULL,
-    PRIMARY KEY (generation, term, document_id)
+    PRIMARY KEY (catalog, term, document_id)
+);
+-- A release points at the index built for its catalog contents. Releases that only
+-- change the dictionary share the same catalog digest and therefore the same index.
+CREATE TABLE IF NOT EXISTS release_index (
+    generation INTEGER PRIMARY KEY REFERENCES releases(generation),
+    catalog TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS live (
     singleton INTEGER PRIMARY KEY CHECK(singleton=1),
@@ -79,4 +85,11 @@ CREATE TABLE IF NOT EXISTS responses (
 CREATE INDEX IF NOT EXISTS changes_by_document ON changes(document_id, change_no DESC);
 CREATE INDEX IF NOT EXISTS impression_actor ON impressions(actor, generation);
 CREATE INDEX IF NOT EXISTS journal_generation ON journal(generation, event DESC);
+CREATE INDEX IF NOT EXISTS postings_catalog_term ON postings(catalog, term);
 """
+
+# Version 1 stored postings keyed by release generation. Those rows cannot be reused
+# under the catalog-keyed layout, so they are dropped and rebuilt on demand.
+MIGRATIONS = {
+    2: "DROP TABLE IF EXISTS postings;",
+}

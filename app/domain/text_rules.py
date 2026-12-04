@@ -20,6 +20,23 @@ def accession_id(text):
     return f"AC-{match.group(1)}" if match else None
 
 
+def query_fields(query):
+    """Validate and normalize the query fields shared by live search and preview."""
+    text = query.get("text")
+    if not isinstance(text, str) or not 1 <= len(text.strip()) <= 240 or not words(text):
+        raise ValueError("text must contain 1–240 characters of accession or name terms")
+    mode = query.get("mode", "any")
+    if mode not in ("any", "scan", "room"):
+        raise ValueError("mode must be any, scan, or room")
+    origin = query.get("origin", "")
+    if not isinstance(origin, str) or len(origin) > 60:
+        raise ValueError("origin must be a short string")
+    limit = query.get("limit", 8)
+    if type(limit) is not int or not 1 <= limit <= 25:
+        raise ValueError("limit must be a 1–25 integer")
+    return text, mode, origin, limit
+
+
 def validate_policy(policy):
     revision, dictionary = policy.get("revision"), policy.get("aliases")
     if not isinstance(revision, str) or not revision.strip() or len(revision) > 50:

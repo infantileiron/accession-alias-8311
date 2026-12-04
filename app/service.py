@@ -13,6 +13,8 @@ class CatalogService:
     def __init__(self, database):
         self.store = Store(database)
         self.store.initialize()
+        with self.store.transaction(write=True) as db:
+            releases.ensure_indexes(db)
 
     def seed(self):
         with self.store.transaction(write=True) as db:

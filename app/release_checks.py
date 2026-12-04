@@ -4,6 +4,7 @@ from app import inventory, policies, releases
 from app.domain.contracts import DEMOS
 from app.errors import BusinessError, Conflict
 from app.jsoncodec import digest, integer, object_value
+from app.postings import MemoryIndex
 from app.search import validate_examples
 
 
@@ -15,10 +16,10 @@ def _snapshot(db):
     return [row[2] for row in snapshot], inventory.change_number(db), inventory.snapshot_digest(snapshot)
 
 
-def _draft(actor, generation, revision, policy, snapshot, examples):
+def _draft(actor, generation, revision, policy, snapshot, examples, index=None):
     rows, high_water, checksum = snapshot
     report = validate_examples(rows, policy, actor, examples,
-                               {"revision": revision, "generation": generation})
+                               {"revision": revision, "generation": generation}, index)
     signature = digest({"policy": policy, "revision": revision, "generation": generation,
                         "high_water": high_water, "checksum": checksum,
                         "examples": examples if examples is not None else DEMOS, "checks": report["cases"]})
@@ -59,9 +60,13 @@ def publish(db, actor, body):
     policy = policies.get(db, revision)
     # Always exercise the application's supported query shapes. Explicit examples add checks,
     # so a passing custom case cannot promote a policy with unrelated broken query handling.
-    default = _draft(actor, current["generation"], revision, policy, snapshot, None)
+    # One index over the draft input serves both the default and the custom example sets.
+    rows = snapshot[0]
+    index = MemoryIndex.from_records(rows)
+    default = _draft(actor, current["generation"], revision, policy, snapshot, None, index)
     examples = body.get("examples")
-    report = default if examples is None else _draft(actor, current["generation"], revision, policy, snapshot, examples)
+    report = default if examples is None else _draft(
+        actor, current["generation"], revision, policy, snapshot, examples, index)
     _expect(body, "expected_preview_checksum", report["preview_checksum"])
     if require_match and report["matched"] != report["total"]:
         failures = [case for case in report["cases"] if not case["pass"]]

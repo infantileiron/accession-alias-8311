@@ -49,6 +49,9 @@
         "tests/test_releases.py::ReleaseTests.test_rollback_preserves_current_withdrawals_and_record_values",
         "tests/test_releases.py::ReleaseTests.test_publication_checksum_detects_storage_divergence",
         "tests/test_releases.py::ReleaseTests.test_republication_indexes_the_mutated_document_only_for_new_release",
+        "tests/test_index.py::IndexTests.test_dictionary_only_publish_reuses_catalog_index",
+        "tests/test_index.py::IndexTests.test_catalog_change_rebuilds_only_new_index",
+        "tests/test_index.py::IndexTests.test_frequent_term_is_not_truncated",
         "tests/test_deltas.py::DeltaTests.test_page_bounds_do_not_move_with_new_writes",
         "tests/test_deltas.py::DeltaTests.test_page_exposes_sequences_and_tombstones",
         "tests/test_deltas.py::DeltaTests.test_draft_ahead_is_reset_after_publish",
@@ -114,7 +117,10 @@
         "tests/test_domain.py::AliasTests.test_release_requires_current_preview",
         "tests/test_domain.py::AliasTests.test_failed_release_check_is_visible",
         "tests/test_domain.py::AliasTests.test_normalization_collisions_fail",
-        "tests/test_domain.py::AliasTests.test_chained_alias_and_bad_requests_fail"
+        "tests/test_domain.py::AliasTests.test_chained_alias_and_bad_requests_fail",
+        "tests/test_index.py::IndexTests.test_prefilter_matches_full_scan",
+        "tests/test_index.py::IndexTests.test_origin_and_mode_filter_before_ambiguity",
+        "tests/test_index.py::IndexTests.test_search_loads_only_candidates"
       ]
     }
   ],
@@ -152,8 +158,12 @@
       "test": "tests/test_policy.py::PolicyTests.test_workflow_cannot_accidentally_promote_a_pending_draft"
     },
     {
-      "risk": "游标翻页期间的新变化打乱当前批次复核",
-      "test": "tests/test_deltas.py::DeltaTests.test_page_bounds_do_not_move_with_new_writes"
+      "risk": "常见词命中的候选被截断，导致本应排在前的标本漏检",
+      "test": "tests/test_index.py::IndexTests.test_frequent_term_is_not_truncated"
+    },
+    {
+      "risk": "只改词典却重建整批馆藏索引",
+      "test": "tests/test_index.py::IndexTests.test_dictionary_only_publish_reuses_catalog_index"
     }
   ]
 }
