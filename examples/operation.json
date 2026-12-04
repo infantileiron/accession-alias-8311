@@ -1,0 +1,8 @@
+{
+  "command": "set_access",
+  "payload": {
+    "id": "AC-104",
+    "status": "image_only"
+  },
+  "expected_generation": 1
+}
